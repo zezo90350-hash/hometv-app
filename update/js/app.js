@@ -1,4 +1,4 @@
-/* HomeTV update 4.0.1 */
+/* HomeTV update 4.0.2 */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -143,6 +143,7 @@
 
   // ---------- views ----------
   var CHP = 48;
+  var PREVIEW_DELAY_MS = 225; // Ignore quick remote scrolling but start a settled row sooner.
   var ICONS = {
     movie: '<svg viewBox="0 0 24 24"><rect x="3.5" y="10" width="17" height="10.5" rx="1.4"/><path d="M3.3 10L2.6 6.3l15-3.3 .8 3.7M7.2 5.6l2.2 3.4M12 4.5l2.2 3.4M3.5 12.5h17"/></svg>',
     series: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 9h16M4 15h16"/><path d="M7.5 6h.01M7.5 12h.01M7.5 18h.01" stroke-width="2.4"/></svg>',
@@ -186,7 +187,7 @@
     b.addEventListener('focus', function () {
       if (c.kind === 'radio' || isFull() || !$('app').classList.contains('list')) return;
       clearTimeout(hoverT);
-      hoverT = setTimeout(function () { if (document.activeElement === b && !(current && current.url === c.url)) { c._ui = 0; play(c); } }, 450);
+      hoverT = setTimeout(function () { if (document.activeElement === b && !(current && current.url === c.url)) { c._ui = 0; play(c); } }, PREVIEW_DELAY_MS);
     });
     return b;
   }
@@ -388,8 +389,9 @@
   function setFull(on) {
     if (on && !isFull()) lastFocusEl = document.activeElement;
     $('app').classList.toggle('full', on);
-    if (on) $('stage').focus();
-    else if (sec === 'home') {
+    if (on) { $('stage').focus(); return; }
+    clearTimeout(osdT); $('osd').classList.add('hide');
+    if (sec === 'home') {
       var u = current && current.url; render();
       var cs = document.querySelectorAll('#v-home .wc'), t = null; Array.prototype.forEach.call(cs, function (c) { if (!t && c._c && c._c.url === u) t = c; });
       (t || cs[0] || document.querySelector('.m.on')).focus();
@@ -399,9 +401,10 @@
     if (current && current.url === c.url && isFull()) return;
     clearTimeout(hoverT);
     if (sec === 'radio' && $('app').classList.contains('list')) { c._ui = 0; play(c); return; }
-    if (current && current.url === c.url && sec !== 'home') { setFull(true); return; }
+    setFull(true);
+    if (current && current.url === c.url && (hls || video.getAttribute('src'))) { showOSD(c); return; }
     c._ui = 0;
-    play(c); setFull(true);
+    play(c);
   }
   function step(d) {
     var list = viewChans.length > 1 ? viewChans : allChannels().filter(function (c) { return !current || c.kind === current.kind; });
@@ -501,7 +504,7 @@
     else if (t._c) setPanel(t._c);
   });
   document.addEventListener('keydown', function (e) {
-    var k = e.keyCode, t = e.target, typing = (t.tagName === 'INPUT' && t.type === 'text') || t.tagName === 'TEXTAREA';
+    var k = e.keyCode, t = e.target, enter = k === 13 || e.key === 'Enter', typing = (t.tagName === 'INPUT' && t.type === 'text') || t.tagName === 'TEXTAREA';
     if (!$('splash').classList.contains('gone')) { e.preventDefault(); return; }
     if (k >= 48 && k <= 57 && !typing) { zap(String(k - 48)); e.preventDefault(); return; }
     if (k === 10009 || k === 27 || (k === 8 && !typing)) { e.preventDefault(); goBack(); return; }
@@ -512,7 +515,15 @@
       if (k === 38) { step(-1); e.preventDefault(); }
       else if (k === 40) { step(1); e.preventDefault(); }
       else if (k === 37 || k === 39) { if (current) toggleFavFor(current); e.preventDefault(); }
-      else if (k === 13) { if (current) showOSD(current); e.preventDefault(); }
+      else if (enter) { if (current && !e.repeat) showOSD(current); e.preventDefault(); }
+      return;
+    }
+    // Samsung Smart Remote OK is Enter; do not depend on a synthesized button click.
+    var f = document.activeElement;
+    if (enter && !typing && $('modal').classList.contains('hide') && $('dlg').classList.contains('hide') &&
+        f && (f.id === 'h-play' || f.id === 'b-full' || f.classList.contains('cr') || f.classList.contains('wc'))) {
+      e.preventDefault();
+      if (!e.repeat) f.click();
       return;
     }
     var dir = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' }[k];
